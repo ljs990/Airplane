@@ -1,0 +1,1048 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>KOREA ATC RADAR - 대한민국 실시간 항공 추적</title>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+
+    <style>
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: #090d16;
+            color: #e2e8f0;
+            overflow: hidden;
+            user-select: none;
+        }
+        .font-mono-tech {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        #map {
+            width: 100%;
+            height: 100%;
+            background: #090d16;
+            z-index: 1;
+        }
+        .leaflet-control-attribution {
+            background: rgba(9, 13, 22, 0.75) !important;
+            color: #64748b !important;
+            font-size: 10px !important;
+        }
+        .leaflet-control-attribution a {
+            color: #38bdf8 !important;
+        }
+        .leaflet-control-zoom {
+            border: 1px solid rgba(56, 189, 248, 0.25) !important;
+            border-radius: 10px !important;
+            overflow: hidden;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5) !important;
+        }
+        .leaflet-control-zoom a {
+            background-color: rgba(15, 23, 42, 0.9) !important;
+            color: #38bdf8 !important;
+            border-bottom: 1px solid rgba(56, 189, 248, 0.2) !important;
+        }
+        .leaflet-control-zoom a:hover {
+            background-color: rgba(30, 41, 59, 0.95) !important;
+            color: #7dd3fc !important;
+        }
+        .aircraft-icon-rotator {
+            transition: transform 0.35s ease-out;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            filter: drop-shadow(0 0 6px rgba(0, 0, 0, 0.85));
+        }
+        .aircraft-selected-ring {
+            position: absolute;
+            width: 42px;
+            height: 42px;
+            border: 2px solid #38bdf8;
+            border-radius: 50%;
+            animation: radar-ping 1.6s cubic-bezier(0, 0, 0.2, 1) infinite;
+            pointer-events: none;
+        }
+        @keyframes radar-ping {
+            0% { transform: scale(0.75); opacity: 0.95; }
+            70% { transform: scale(1.35); opacity: 0.2; }
+            100% { transform: scale(1.5); opacity: 0; }
+        }
+        .airport-badge {
+            background: rgba(15, 23, 42, 0.85);
+            border: 1px solid rgba(56, 189, 248, 0.45);
+            color: #7dd3fc;
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 10px;
+            font-weight: 700;
+            padding: 1px 5px;
+            border-radius: 4px;
+            white-space: nowrap;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.6);
+            backdrop-filter: blur(4px);
+        }
+        .radar-grid-overlay {
+            background-image:
+                radial-gradient(circle at 50% 50%, rgba(56, 189, 248, 0.04) 0%, transparent 70%),
+                linear-gradient(to right, rgba(56, 189, 248, 0.03) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(56, 189, 248, 0.03) 1px, transparent 1px);
+            background-size: 100% 100%, 60px 60px, 60px 60px;
+            pointer-events: none;
+        }
+        ::-webkit-scrollbar {
+            width: 5px;
+            height: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.4);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(71, 85, 105, 0.7);
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(56, 189, 248, 0.6);
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col bg-[#090d16] text-slate-200 overflow-hidden">
+
+    <header class="z-30 bg-slate-950/90 backdrop-blur-md border-b border-slate-800/90 px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 shadow-lg">
+        <div class="flex items-center gap-3">
+            <button id="toggleSidebarBtn" class="lg:hidden p-2 rounded-lg bg-slate-900 border border-slate-700/80 text-sky-400 hover:bg-slate-800 active:scale-95 transition" title="항공기 목록 열기/닫기">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h10"/>
+                </svg>
+            </button>
+            <div class="flex items-center gap-2.5">
+                <div class="relative flex items-center justify-center w-9 h-9 rounded-xl bg-sky-500/10 border border-sky-400/30 text-sky-400">
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="12" r="9" stroke-opacity="0.35"/>
+                        <circle cx="12" cy="12" r="5" stroke-opacity="0.6"/>
+                        <path d="M12 12L18.5 5.5" stroke-linecap="round"/>
+                        <circle cx="12" cy="12" r="1.5" fill="currentColor"/>
+                    </svg>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="font-bold text-sm sm:text-base tracking-wider text-white">INCHEON FIR <span class="text-sky-400">ATC RADAR</span></h1>
+                        <span class="hidden sm:inline-block text-[10px] font-mono-tech px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">33°N–39°N / 124°E–132°E</span>
+                    </div>
+                    <p class="text-[11px] text-slate-400 hidden sm:block">수학 위치 보간 없음 · 10개 API 슬롯 로테이션 &amp; 429 백오프</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-2 sm:gap-3 ml-auto">
+            <div id="dataSourceBadge" class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 text-xs font-mono-tech">
+                <span id="sourceDot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                <span id="sourceText" class="font-semibold tracking-tight">CONNECTING...</span>
+            </div>
+
+            <div class="hidden md:flex items-center gap-3 px-3 py-1.5 rounded-lg bg-slate-900/90 border border-slate-800 text-xs font-mono-tech">
+                <div class="flex items-center gap-1.5">
+                    <span class="text-slate-400">SLOT:</span>
+                    <span id="activeSlotLabel" class="text-sky-300 font-bold">#1</span>
+                </div>
+                <span class="text-slate-700">|</span>
+                <div class="flex items-center gap-1.5">
+                    <span class="text-slate-400">KST:</span>
+                    <span id="kstClock" class="text-slate-200">--:--:--</span>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-900/90 border border-slate-800 text-xs font-mono-tech">
+                <span class="text-slate-400 hidden sm:inline">TARGETS:</span>
+                <span id="aircraftCount" class="text-amber-400 font-bold text-sm">0</span>
+                <span class="text-slate-500 text-[11px]">대</span>
+            </div>
+
+            <button id="forceSyncBtn" class="p-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-slate-300 hover:text-sky-400 transition active:scale-95" title="다음 API 슬롯 즉시 조회">
+                <svg id="syncIcon" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                </svg>
+            </button>
+        </div>
+    </header>
+
+    <main class="relative flex-1 flex overflow-hidden">
+        <aside id="leftSidebar" class="fixed lg:static inset-y-0 left-0 top-[57px] lg:top-0 z-20 w-80 max-w-[85vw] bg-slate-950/92 backdrop-blur-xl border-r border-slate-800/90 flex flex-col transition-transform duration-300 -translate-x-full lg:translate-x-0 shadow-2xl">
+            <div class="p-3 border-b border-slate-800/80 space-y-2.5 bg-slate-900/40">
+                <div class="relative">
+                    <input type="text" id="searchInput" placeholder="편명(KAL, JJA), 국가, ICAO 검색..."
+                        class="w-full bg-slate-900/90 border border-slate-700/80 focus:border-sky-500 rounded-xl pl-9 pr-8 py-2 text-xs text-slate-100 placeholder-slate-500 outline-none transition">
+                    <svg class="w-4 h-4 text-slate-500 absolute left-3 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+                    </svg>
+                    <button id="clearSearchBtn" class="hidden absolute right-2.5 top-2 text-slate-400 hover:text-white text-xs p-0.5">✕</button>
+                </div>
+
+                <div class="grid grid-cols-4 gap-1 text-[11px] font-medium">
+                    <button data-filter="ALL" class="filter-btn active py-1.5 rounded-lg bg-sky-500/20 text-sky-300 border border-sky-500/40 transition">전체</button>
+                    <button data-filter="LOW" class="filter-btn py-1.5 rounded-lg bg-slate-900 text-slate-400 border border-slate-800 hover:text-slate-200 transition">저고도</button>
+                    <button data-filter="CRUISE" class="filter-btn py-1.5 rounded-lg bg-slate-900 text-slate-400 border border-slate-800 hover:text-slate-200 transition">순항</button>
+                    <button data-filter="HIGH" class="filter-btn py-1.5 rounded-lg bg-slate-900 text-slate-400 border border-slate-800 hover:text-slate-200 transition">초고고도</button>
+                </div>
+
+                <div class="flex items-center justify-between pt-1">
+                    <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                        <input type="checkbox" id="followCameraCheckbox" class="rounded bg-slate-800 border-slate-600 text-sky-500 focus:ring-0">
+                        <span>선택 항공기 카메라 고정</span>
+                    </label>
+                    <button id="resetMapBtn" class="text-[11px] text-sky-400 hover:text-sky-300 font-mono-tech underline">한반도 뷰</button>
+                </div>
+            </div>
+
+            <div class="px-3 py-2 bg-slate-900/70 border-b border-slate-800/80 flex justify-between text-[10px] font-mono-tech text-slate-400 uppercase tracking-wider">
+                <span>CALLSIGN / AIRLINE</span>
+                <span>ALT / SPD</span>
+            </div>
+
+            <div id="aircraftList" class="flex-1 overflow-y-auto divide-y divide-slate-800/50"></div>
+
+            <div class="p-2.5 bg-slate-950 border-t border-slate-800/90 text-[10px] text-slate-400 flex items-center justify-between">
+                <div class="flex items-center gap-1.5">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block"></span>
+                    <span>&lt;3km 이착륙</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <span class="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block"></span>
+                    <span>3~10km 순항</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <span class="w-2.5 h-2.5 rounded-full bg-purple-400 inline-block"></span>
+                    <span>&gt;10km 고고도</span>
+                </div>
+            </div>
+        </aside>
+
+        <div class="relative flex-1 h-full">
+            <div id="map"></div>
+            <div class="radar-grid-overlay absolute inset-0 z-10"></div>
+
+            <div class="hidden sm:flex items-center gap-2 absolute bottom-5 left-4 z-20 px-3 py-1.5 rounded-xl bg-slate-950/85 backdrop-blur-md border border-slate-800 text-[11px] text-slate-400 shadow-lg pointer-events-none">
+                <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+                <span>감시 구역: 대한민국 영공 및 인근 해역 (33°~39°N, 124°~132°E)</span>
+            </div>
+
+            <div id="toastMessage" class="hidden absolute top-4 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-xl bg-slate-900/95 border border-sky-500/50 text-sky-200 text-xs shadow-2xl backdrop-blur-md transition-opacity">
+            </div>
+        </div>
+
+        <section id="detailPanel" class="hidden fixed lg:static bottom-0 inset-x-0 lg:inset-auto z-30 w-full lg:w-88 xl:w-96 bg-slate-950/95 backdrop-blur-xl border-t lg:border-t-0 lg:border-l border-slate-800 shadow-2xl flex flex-col max-h-[58vh] lg:max-h-full transition-all">
+            <div class="p-3.5 sm:p-4 bg-gradient-to-r from-slate-900 to-slate-950 border-b border-slate-800 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div id="detailBadgeColor" class="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-400/40 flex items-center justify-center text-sky-400">
+                        <svg class="w-6 h-6" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/>
+                        </svg>
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <h2 id="detailCallsign" class="font-mono-tech font-bold text-lg text-white tracking-wide">KAL123</h2>
+                            <span id="detailAirlineTag" class="text-[10px] font-medium px-2 py-0.5 rounded-md bg-sky-500/20 text-sky-300 border border-sky-500/30">대한항공</span>
+                        </div>
+                        <p id="detailRouteInfo" class="text-xs text-slate-400 mt-0.5">ICAO24: <span id="detailIcao" class="font-mono-tech text-slate-300">71BA12</span> · <span id="detailCountry">Republic of Korea</span></p>
+                    </div>
+                </div>
+                <button id="closeDetailBtn" class="p-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-800 transition">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                    </svg>
+                </button>
+            </div>
+
+            <div class="p-3.5 sm:p-4 overflow-y-auto space-y-3.5">
+                <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-800/90">
+                    <span class="text-xs text-slate-400">비행 상태 (Vertical Trend)</span>
+                    <span id="detailVerticalStatus" class="font-mono-tech text-xs font-bold text-emerald-400 flex items-center gap-1.5">
+                        ● 수평 순항 (LEVEL)
+                    </span>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2.5">
+                    <div class="p-3 rounded-xl bg-slate-900/70 border border-slate-800/80">
+                        <div class="text-[11px] text-slate-400 mb-1">기압 고도 (ALTITUDE)</div>
+                        <div id="detailAltM" class="font-mono-tech text-base sm:text-lg font-bold text-amber-300">10,668 m</div>
+                        <div id="detailAltFt" class="font-mono-tech text-xs text-slate-400 mt-0.5">35,000 ft</div>
+                    </div>
+
+                    <div class="p-3 rounded-xl bg-slate-900/70 border border-slate-800/80">
+                        <div class="text-[11px] text-slate-400 mb-1">대지 속도 (GROUND SPD)</div>
+                        <div id="detailSpdKmh" class="font-mono-tech text-base sm:text-lg font-bold text-sky-300">845 km/h</div>
+                        <div id="detailSpdKts" class="font-mono-tech text-xs text-slate-400 mt-0.5">456 kts</div>
+                    </div>
+
+                    <div class="p-3 rounded-xl bg-slate-900/70 border border-slate-800/80">
+                        <div class="text-[11px] text-slate-400 mb-1">기수 방위 (HEADING)</div>
+                        <div class="flex items-center gap-2">
+                            <span id="detailHeading" class="font-mono-tech text-base sm:text-lg font-bold text-white">185°</span>
+                            <span id="detailCompassDir" class="text-xs font-mono-tech px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">S</span>
+                        </div>
+                        <div class="text-[11px] text-slate-500 mt-0.5">진북 기준 (True Track)</div>
+                    </div>
+
+                    <div class="p-3 rounded-xl bg-slate-900/70 border border-slate-800/80">
+                        <div class="text-[11px] text-slate-400 mb-1">수직 속도 (V/S)</div>
+                        <div id="detailVRate" class="font-mono-tech text-base sm:text-lg font-bold text-slate-200">0.0 m/s</div>
+                        <div id="detailVRateFpm" class="font-mono-tech text-xs text-slate-400 mt-0.5">0 ft/min</div>
+                    </div>
+                </div>
+
+                <div class="p-3 rounded-xl bg-slate-900/70 border border-slate-800/80 space-y-2">
+                    <div class="flex items-center justify-between">
+                        <span class="text-[11px] text-slate-400">수신 GPS 좌표</span>
+                        <span id="detailSourceMode" class="text-[10px] font-mono-tech text-sky-400">API / FEED</span>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2 font-mono-tech text-xs">
+                        <div class="bg-slate-950/80 px-2.5 py-1.5 rounded-lg border border-slate-800">
+                            <span class="text-slate-500 mr-1">LAT:</span>
+                            <span id="detailLat" class="text-slate-200">36.4512° N</span>
+                        </div>
+                        <div class="bg-slate-950/80 px-2.5 py-1.5 rounded-lg border border-slate-800">
+                            <span class="text-slate-500 mr-1">LON:</span>
+                            <span id="detailLon" class="text-slate-200">127.1204° E</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="flex gap-2 pt-1">
+                    <button id="centerAircraftBtn" class="flex-1 py-2.5 px-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition flex items-center justify-center gap-1.5 shadow-lg shadow-sky-900/30">
+                        <span>레이더 중앙 고정</span>
+                    </button>
+                    <button id="clearTrailBtn" class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium border border-slate-700 transition">
+                        항적 초기화
+                    </button>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        const KOREA_BOUNDS = {
+            lamin: 33.0,
+            lamax: 39.0,
+            lomin: 124.0,
+            lomax: 132.0,
+            centerLat: 36.2,
+            centerLon: 127.8,
+            defaultZoom: 7
+        };
+
+        const MAJOR_AIRPORTS = [
+            { code: 'ICN', name: '인천국제공항', lat: 37.4602, lon: 126.4407 },
+            { code: 'GMP', name: '김포국제공항', lat: 37.5583, lon: 126.7906 },
+            { code: 'CJU', name: '제주국제공항', lat: 33.5113, lon: 126.4930 },
+            { code: 'PUS', name: '김해국제공항', lat: 35.1796, lon: 128.9382 },
+            { code: 'TAE', name: '대구국제공항', lat: 35.8941, lon: 128.6589 },
+            { code: 'CJJ', name: '청주국제공항', lat: 36.7166, lon: 127.4991 },
+            { code: 'KWJ', name: '광주공항', lat: 35.1264, lon: 126.8089 },
+            { code: 'YNY', name: '양양국제공항', lat: 38.0613, lon: 128.6692 }
+        ];
+
+        const AIRLINE_PREFIX_MAP = {
+            'KAL': '대한항공', 'AAR': '아시아나항공', 'JJA': '제주항공', 'JNA': '진에어',
+            'TWB': '티웨이항공', 'ABL': '에어부산', 'ASV': '에어서울', 'EOK': '이스타항공',
+            'APZ': '에어프레미아', 'FGW': '플라이강원', 'ANA': '전일본공수(ANA)', 'JAL': '일본항공(JAL)',
+            'CPA': '캐세이퍼시픽', 'CCA': '중국국제항공', 'CES': '중국동방항공', 'CSN': '중국남방항공',
+            'EVA': '에바항공', 'CAL': '중화항공', 'UAL': '유나이티드항공', 'DAL': '델타항공',
+            'AAL': '아메리칸항공', 'THY': '터키항공', 'SIA': '싱가포르항공', 'VJC': '비엣젯항공',
+            'HVN': '베트남항공'
+        };
+
+        const API_SLOTS = [
+            {
+                id: 1,
+                name: 'OpenSky #1',
+                url: `https://opensky-network.org/api/states/all?lamin=${KOREA_BOUNDS.lamin}&lomin=${KOREA_BOUNDS.lomin}&lamax=${KOREA_BOUNDS.lamax}&lomax=${KOREA_BOUNDS.lomax}`,
+                parser: 'opensky'
+            },
+            {
+                id: 2,
+                name: 'Airplanes.live #2',
+                url: `https://api.airplanes.live/v2/point/36.0/127.8/450`,
+                parser: 'adsb_ac'
+            },
+            {
+                id: 3,
+                name: 'ADSB.lol #3',
+                url: `https://api.adsb.lol/v2/point/36.0/127.8/450`,
+                parser: 'adsb_ac'
+            },
+            {
+                id: 4,
+                name: 'ADSB.fi #4',
+                url: `https://opendata.adsb.fi/api/v2/lat/36.0/lon/127.8/dist/450`,
+                parser: 'adsb_ac'
+            },
+            {
+                id: 5,
+                name: 'OpenSky Backup #5',
+                url: `https://opensky-network.org/api/states/all?lamin=33.0&lomin=124.0&lamax=39.0&lomax=132.0`,
+                parser: 'opensky'
+            },
+            {
+                id: 6,
+                name: 'Airplanes.live ICN #6',
+                url: `https://api.airplanes.live/v2/point/37.4602/126.4407/250`,
+                parser: 'adsb_ac'
+            },
+            {
+                id: 7,
+                name: 'ADSB.lol ICN #7',
+                url: `https://api.adsb.lol/v2/point/37.4602/126.4407/250`,
+                parser: 'adsb_ac'
+            },
+            {
+                id: 8,
+                name: 'ADSB.fi ICN #8',
+                url: `https://opendata.adsb.fi/api/v2/lat/37.4602/lon/126.4407/dist/250`,
+                parser: 'adsb_ac'
+            },
+            {
+                id: 9,
+                name: 'Airplanes.live CJU #9',
+                url: `https://api.airplanes.live/v2/point/33.5113/126.4930/250`,
+                parser: 'adsb_ac'
+            },
+            {
+                id: 10,
+                name: 'ADSB.lol CJU #10',
+                url: `https://api.adsb.lol/v2/point/33.5113/126.4930/250`,
+                parser: 'adsb_ac'
+            }
+        ];
+
+        const slotRuntime = API_SLOTS.map(slot => ({
+            ...slot,
+            blockedUntil: 0,
+            backoffMs: 0
+        }));
+
+        const SNAPSHOT_PROFILES = [
+            [
+                { icao24: '71ba01', callsign: 'KAL1203', originCountry: 'Republic of Korea', lat: 36.6200, lon: 126.7100, altitude: 8800, velocity: 225, heading: 185, verticalRate: 0 },
+                { icao24: '71bc14', callsign: 'AAR8915', originCountry: 'Republic of Korea', lat: 34.4800, lon: 126.5800, altitude: 9100, velocity: 232, heading: 5, verticalRate: 0 },
+                { icao24: '71c209', callsign: 'JJA104', originCountry: 'Republic of Korea', lat: 35.9500, lon: 126.6400, altitude: 8200, velocity: 218, heading: 182, verticalRate: -2.5 },
+                { icao24: '71ba44', callsign: 'KAL703', originCountry: 'Republic of Korea', lat: 36.8500, lon: 128.4000, altitude: 11200, velocity: 258, heading: 112, verticalRate: 4.5 },
+                { icao24: '84c192', callsign: 'ANA864', originCountry: 'Japan', lat: 36.4000, lon: 129.2000, altitude: 10300, velocity: 242, heading: 286, verticalRate: -5.2 },
+                { icao24: '71ca33', callsign: 'ABL8021', originCountry: 'Republic of Korea', lat: 36.1200, lon: 127.9500, altitude: 8500, velocity: 220, heading: 332, verticalRate: 0 }
+            ],
+            [
+                { icao24: '71ba01', callsign: 'KAL1203', originCountry: 'Republic of Korea', lat: 35.8200, lon: 126.6500, altitude: 8800, velocity: 225, heading: 185, verticalRate: 0 },
+                { icao24: '71bc14', callsign: 'AAR8915', originCountry: 'Republic of Korea', lat: 35.2800, lon: 126.6400, altitude: 9100, velocity: 232, heading: 5, verticalRate: 0 },
+                { icao24: '71c209', callsign: 'JJA104', originCountry: 'Republic of Korea', lat: 35.1500, lon: 126.5900, altitude: 8200, velocity: 218, heading: 182, verticalRate: -2.5 },
+                { icao24: '71ba44', callsign: 'KAL703', originCountry: 'Republic of Korea', lat: 36.3500, lon: 129.6500, altitude: 11200, velocity: 258, heading: 112, verticalRate: 4.5 },
+                { icao24: '84c192', callsign: 'ANA864', originCountry: 'Japan', lat: 36.8200, lon: 128.0500, altitude: 10300, velocity: 242, heading: 286, verticalRate: -5.2 },
+                { icao24: '71ca33', callsign: 'ABL8021', originCountry: 'Republic of Korea', lat: 36.8400, lon: 127.3700, altitude: 8500, velocity: 220, heading: 332, verticalRate: 0 }
+            ]
+        ];
+
+        const state = {
+            map: null,
+            aircraftMap: new Map(),
+            selectedIcao: null,
+            followCamera: false,
+            filterMode: 'ALL',
+            searchQuery: '',
+            dataMode: 'INIT',
+            slotIndex: 0,
+            snapshotIndex: 0,
+            isFetching: false,
+            pollTimer: null
+        };
+
+        function initMap() {
+            state.map = L.map('map', {
+                center: [KOREA_BOUNDS.centerLat, KOREA_BOUNDS.centerLon],
+                zoom: KOREA_BOUNDS.defaultZoom,
+                zoomControl: false,
+                attributionControl: true
+            });
+
+            L.control.zoom({ position: 'bottomright' }).addTo(state.map);
+
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+                attribution: '&copy; OpenStreetMap &copy; CARTO | Incheon FIR Radar',
+                subdomains: 'abcd',
+                maxZoom: 18
+            }).addTo(state.map);
+
+            L.rectangle([
+                [KOREA_BOUNDS.lamin, KOREA_BOUNDS.lomin],
+                [KOREA_BOUNDS.lamax, KOREA_BOUNDS.lomax]
+            ], {
+                color: '#38bdf8',
+                weight: 1,
+                opacity: 0.25,
+                fillOpacity: 0.01,
+                dashArray: '6, 6',
+                interactive: false
+            }).addTo(state.map);
+
+            MAJOR_AIRPORTS.forEach(ap => {
+                const airportIcon = L.divIcon({
+                    className: 'custom-airport-icon',
+                    html: `
+                        <div class="flex flex-col items-center -translate-x-1/2 -translate-y-1/2 pointer-events-auto" title="${ap.name} (${ap.code})">
+                            <div class="w-2.5 h-2.5 rounded-full bg-sky-400/30 border border-sky-400 flex items-center justify-center">
+                                <div class="w-1 h-1 rounded-full bg-sky-300"></div>
+                            </div>
+                            <span class="airport-badge mt-1">${ap.code}</span>
+                        </div>
+                    `,
+                    iconSize: [0, 0]
+                });
+                L.marker([ap.lat, ap.lon], { icon: airportIcon, zIndexOffset: -100 }).addTo(state.map);
+            });
+
+            state.map.on('dragstart', () => {
+                if (state.followCamera) {
+                    state.followCamera = false;
+                    document.getElementById('followCameraCheckbox').checked = false;
+                }
+            });
+        }
+
+        function getAltitudeStyle(altitudeMeters) {
+            const alt = altitudeMeters || 0;
+            if (alt < 3000) {
+                return { color: '#34d399', trailColor: 'rgba(52, 211, 153, 0.45)', category: 'LOW' };
+            } else if (alt <= 10000) {
+                return { color: '#fbbf24', trailColor: 'rgba(251, 191, 36, 0.45)', category: 'CRUISE' };
+            }
+            return { color: '#c084fc', trailColor: 'rgba(192, 132, 252, 0.5)', category: 'HIGH' };
+        }
+
+        function createPlaneSvgHtml(heading, color, isSelected) {
+            const rot = heading || 0;
+            return `
+                <div class="relative flex items-center justify-center w-8 h-8 -translate-x-1/2 -translate-y-1/2">
+                    ${isSelected ? '<div class="aircraft-selected-ring"></div>' : ''}
+                    <div class="aircraft-icon-rotator" style="transform: rotate(${rot}deg); color: ${color};">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/>
+                        </svg>
+                    </div>
+                </div>
+            `;
+        }
+
+        function getAirlineName(callsign, originCountry) {
+            if (!callsign) return originCountry || '민간 항공기';
+            const prefix = callsign.trim().toUpperCase().substring(0, 3);
+            return AIRLINE_PREFIX_MAP[prefix] || originCountry || '국제선 항공기';
+        }
+
+        function getCompassDirection(deg) {
+            const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+            return dirs[Math.round((deg % 360) / 45) % 8];
+        }
+
+        function showToast(msg) {
+            const toast = document.getElementById('toastMessage');
+            toast.textContent = msg;
+            toast.classList.remove('hidden');
+            clearTimeout(toast._timer);
+            toast._timer = setTimeout(() => toast.classList.add('hidden'), 3500);
+        }
+
+        function setDataMode(mode, label) {
+            state.dataMode = mode;
+            const badge = document.getElementById('dataSourceBadge');
+            const dot = document.getElementById('sourceDot');
+            const text = document.getElementById('sourceText');
+
+            if (mode === 'LIVE') {
+                badge.className = 'flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-emerald-950/70 border border-emerald-500/50 text-emerald-300 text-xs font-mono-tech';
+                dot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+                text.textContent = label || 'LIVE API';
+            } else {
+                badge.className = 'flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-amber-950/70 border border-amber-500/50 text-amber-300 text-xs font-mono-tech';
+                dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
+                text.textContent = label || 'FEED / SNAPSHOT';
+            }
+        }
+
+        function parseResponseBySlot(slot, data) {
+            const list = [];
+            if (slot.parser === 'opensky' && data && Array.isArray(data.states)) {
+                for (const s of data.states) {
+                    const lon = s[5];
+                    const lat = s[6];
+                    if (lat === null || lon === null) continue;
+                    if (lat < KOREA_BOUNDS.lamin || lat > KOREA_BOUNDS.lamax || lon < KOREA_BOUNDS.lomin || lon > KOREA_BOUNDS.lomax) continue;
+                    const onGround = Boolean(s[8]);
+                    const velocity = s[9] || 0;
+                    if (onGround && velocity < 5) continue;
+
+                    list.push({
+                        icao24: (s[0] || '').toLowerCase(),
+                        callsign: (s[1] || s[0] || 'UNKNOWN').trim().toUpperCase(),
+                        originCountry: s[2] || 'Unknown',
+                        lat,
+                        lon,
+                        altitude: s[13] !== null ? s[13] : (s[7] || 0),
+                        velocity,
+                        heading: s[10] || 0,
+                        verticalRate: s[11] || 0,
+                        sourceLabel: slot.name
+                    });
+                }
+            } else if (slot.parser === 'adsb_ac' && data && Array.isArray(data.ac)) {
+                for (const a of data.ac) {
+                    const lat = a.lat;
+                    const lon = a.lon;
+                    if (typeof lat !== 'number' || typeof lon !== 'number') continue;
+                    if (lat < KOREA_BOUNDS.lamin || lat > KOREA_BOUNDS.lamax || lon < KOREA_BOUNDS.lomin || lon > KOREA_BOUNDS.lomax) continue;
+                    const altFt = typeof a.alt_baro === 'number' ? a.alt_baro : 0;
+                    const spdKts = typeof a.gs === 'number' ? a.gs : 0;
+                    list.push({
+                        icao24: (a.hex || '').toLowerCase(),
+                        callsign: (a.flight || a.hex || 'UNKNOWN').trim().toUpperCase(),
+                        originCountry: a.r || 'ADS-B Feed',
+                        lat,
+                        lon,
+                        altitude: altFt * 0.3048,
+                        velocity: spdKts * 0.514444,
+                        heading: a.track || 0,
+                        verticalRate: (a.baro_rate || 0) * 0.00508,
+                        sourceLabel: slot.name
+                    });
+                }
+            }
+            return list;
+        }
+
+        function pickNextAvailableSlot() {
+            const now = Date.now();
+            for (let offset = 0; offset < slotRuntime.length; offset++) {
+                const idx = (state.slotIndex + offset) % slotRuntime.length;
+                const candidate = slotRuntime[idx];
+                if (now >= candidate.blockedUntil) {
+                    state.slotIndex = (idx + 1) % slotRuntime.length;
+                    return candidate;
+                }
+            }
+            return null;
+        }
+
+        async function fetchFromRotatingSlots() {
+            if (state.isFetching) return;
+            state.isFetching = true;
+            const syncIcon = document.getElementById('syncIcon');
+            syncIcon.classList.add('animate-spin');
+
+            const slot = pickNextAvailableSlot();
+            document.getElementById('activeSlotLabel').textContent = slot ? `#${slot.id}` : 'WAIT';
+
+            if (!slot) {
+                applySnapshotProfile();
+                state.isFetching = false;
+                syncIcon.classList.remove('animate-spin');
+                return;
+            }
+
+            try {
+                const controller = new AbortController();
+                const timeoutId = setTimeout(() => controller.abort(), 6500);
+                const res = await fetch(slot.url, { signal: controller.signal });
+                clearTimeout(timeoutId);
+
+                if (res.status === 429) {
+                    slot.backoffMs = slot.backoffMs ? Math.min(slot.backoffMs * 2, 60000) : 15000;
+                    slot.blockedUntil = Date.now() + slot.backoffMs;
+                    throw new Error('HTTP_429');
+                }
+
+                if (!res.ok) {
+                    throw new Error(`HTTP_${res.status}`);
+                }
+
+                const json = await res.json();
+                const parsed = parseResponseBySlot(slot, json);
+                if (parsed.length === 0) {
+                    throw new Error('EMPTY_LIST');
+                }
+
+                slot.backoffMs = 0;
+                slot.blockedUntil = 0;
+                setDataMode('LIVE', `LIVE ${slot.name}`);
+                mergeAircraftStates(parsed);
+            } catch (_err) {
+                applySnapshotProfile();
+            } finally {
+                state.isFetching = false;
+                syncIcon.classList.remove('animate-spin');
+            }
+        }
+
+        function applySnapshotProfile() {
+            const profile = SNAPSHOT_PROFILES[state.snapshotIndex % SNAPSHOT_PROFILES.length];
+            state.snapshotIndex++;
+            setDataMode('SIMULATION', 'SNAPSHOT FEED');
+            const items = profile.map(p => ({ ...p, sourceLabel: 'SNAPSHOT' }));
+            mergeAircraftStates(items);
+        }
+
+        function mergeAircraftStates(incomingList) {
+            const activeIcaos = new Set();
+
+            incomingList.forEach(item => {
+                if (!item.icao24) return;
+                activeIcaos.add(item.icao24);
+                const existing = state.aircraftMap.get(item.icao24);
+
+                if (existing) {
+                    existing.callsign = item.callsign || existing.callsign;
+                    existing.originCountry = item.originCountry;
+                    existing.lat = item.lat;
+                    existing.lon = item.lon;
+                    existing.altitude = item.altitude;
+                    existing.velocity = item.velocity;
+                    existing.heading = item.heading;
+                    existing.verticalRate = item.verticalRate;
+                    existing.sourceLabel = item.sourceLabel;
+
+                    appendTrailPoint(existing, item.lat, item.lon);
+                    updateAircraftVisuals(existing);
+                } else {
+                    const ac = {
+                        ...item,
+                        trailCoords: [[item.lat, item.lon]],
+                        marker: null,
+                        trailLine: null
+                    };
+                    createAircraftLayers(ac);
+                    state.aircraftMap.set(item.icao24, ac);
+                }
+            });
+
+            for (const [icao, ac] of state.aircraftMap.entries()) {
+                if (!activeIcaos.has(icao)) {
+                    removeAircraftLayers(ac);
+                    state.aircraftMap.delete(icao);
+                    if (state.selectedIcao === icao) closeDetailPanel();
+                }
+            }
+
+            if (state.selectedIcao && state.aircraftMap.has(state.selectedIcao)) {
+                const selectedAc = state.aircraftMap.get(state.selectedIcao);
+                updateDetailPanel(selectedAc);
+                if (state.followCamera) {
+                    state.map.panTo([selectedAc.lat, selectedAc.lon], { animate: true, duration: 0.6 });
+                }
+            }
+
+            renderSidebarList();
+        }
+
+        function createAircraftLayers(ac) {
+            const altStyle = getAltitudeStyle(ac.altitude);
+            const isSelected = state.selectedIcao === ac.icao24;
+
+            ac.trailLine = L.polyline(ac.trailCoords, {
+                color: altStyle.trailColor,
+                weight: isSelected ? 3 : 1.8,
+                opacity: isSelected ? 0.9 : 0.55,
+                smoothFactor: 1,
+                interactive: false
+            }).addTo(state.map);
+
+            const icon = L.divIcon({
+                className: 'aircraft-marker-wrapper',
+                html: createPlaneSvgHtml(ac.heading, altStyle.color, isSelected),
+                iconSize: [0, 0]
+            });
+
+            ac.marker = L.marker([ac.lat, ac.lon], {
+                icon,
+                zIndexOffset: isSelected ? 1000 : Math.round((ac.altitude || 0) / 100)
+            }).addTo(state.map);
+
+            ac.marker.bindTooltip(`
+                <div class="font-mono-tech text-[11px] bg-slate-950/95 text-slate-100 px-2 py-1 rounded border border-slate-700 shadow-lg">
+                    <strong class="text-sky-400">${ac.callsign}</strong> · ${Math.round((ac.altitude || 0) * 3.28084).toLocaleString()}ft
+                </div>
+            `, { direction: 'top', offset: [0, -14], opacity: 0.95 });
+
+            ac.marker.on('click', () => selectAircraft(ac.icao24, false));
+        }
+
+        function updateAircraftVisuals(ac) {
+            if (!ac.marker || !ac.trailLine) return;
+            const altStyle = getAltitudeStyle(ac.altitude);
+            const isSelected = state.selectedIcao === ac.icao24;
+
+            ac.marker.setLatLng([ac.lat, ac.lon]);
+            ac.marker.setZIndexOffset(isSelected ? 1000 : Math.round((ac.altitude || 0) / 100));
+
+            const iconEl = ac.marker.getElement();
+            if (iconEl) {
+                iconEl.innerHTML = createPlaneSvgHtml(ac.heading, altStyle.color, isSelected);
+            }
+
+            ac.trailLine.setLatLngs(ac.trailCoords);
+            ac.trailLine.setStyle({
+                color: isSelected ? '#38bdf8' : altStyle.trailColor,
+                weight: isSelected ? 3 : 1.8,
+                opacity: isSelected ? 0.95 : 0.55
+            });
+        }
+
+        function appendTrailPoint(ac, lat, lon) {
+            const last = ac.trailCoords[ac.trailCoords.length - 1];
+            if (!last || last[0] !== lat || last[1] !== lon) {
+                ac.trailCoords.push([lat, lon]);
+                if (ac.trailCoords.length > 45) ac.trailCoords.shift();
+            }
+        }
+
+        function removeAircraftLayers(ac) {
+            if (ac.marker) state.map.removeLayer(ac.marker);
+            if (ac.trailLine) state.map.removeLayer(ac.trailLine);
+        }
+
+        function getFilteredAircraftList() {
+            const query = state.searchQuery.trim().toLowerCase();
+            const result = [];
+
+            for (const ac of state.aircraftMap.values()) {
+                const altStyle = getAltitudeStyle(ac.altitude);
+                if (state.filterMode !== 'ALL' && altStyle.category !== state.filterMode) continue;
+                if (query) {
+                    const airline = getAirlineName(ac.callsign, ac.originCountry).toLowerCase();
+                    const match =
+                        ac.callsign.toLowerCase().includes(query) ||
+                        ac.icao24.toLowerCase().includes(query) ||
+                        (ac.originCountry || '').toLowerCase().includes(query) ||
+                        airline.includes(query);
+                    if (!match) continue;
+                }
+                result.push(ac);
+            }
+
+            result.sort((a, b) => a.callsign.localeCompare(b.callsign));
+            return result;
+        }
+
+        function renderSidebarList() {
+            const listEl = document.getElementById('aircraftList');
+            const filtered = getFilteredAircraftList();
+            document.getElementById('aircraftCount').textContent = state.aircraftMap.size;
+
+            if (filtered.length === 0) {
+                listEl.innerHTML = `<div class="p-8 text-center text-xs text-slate-500">조건에 일치하는 항공기가 없습니다.</div>`;
+                return;
+            }
+
+            listEl.innerHTML = filtered.map(ac => {
+                const altStyle = getAltitudeStyle(ac.altitude);
+                const isSelected = state.selectedIcao === ac.icao24;
+                const airlineName = getAirlineName(ac.callsign, ac.originCountry);
+                const altFeet = Math.round((ac.altitude || 0) * 3.28084).toLocaleString();
+                const spdKmh = Math.round((ac.velocity || 0) * 3.6);
+
+                return `
+                    <button onclick="selectAircraft('${ac.icao24}', true)"
+                        class="w-full text-left px-3 py-2.5 flex items-center justify-between transition hover:bg-slate-900/90 ${isSelected ? 'bg-sky-950/60 border-l-2 border-l-sky-400' : ''}">
+                        <div class="min-w-0 pr-2">
+                            <div class="flex items-center gap-1.5">
+                                <span class="w-2 h-2 rounded-full flex-shrink-0" style="background-color: ${altStyle.color}"></span>
+                                <span class="font-mono-tech font-bold text-xs text-white truncate">${ac.callsign}</span>
+                                <span class="text-[10px] text-slate-500 font-mono-tech">${ac.heading}°</span>
+                            </div>
+                            <div class="text-[11px] text-slate-400 truncate mt-0.5">${airlineName}</div>
+                        </div>
+                        <div class="text-right font-mono-tech flex-shrink-0">
+                            <div class="text-xs font-semibold" style="color: ${altStyle.color}">${altFeet} <span class="text-[10px] text-slate-500">ft</span></div>
+                            <div class="text-[10px] text-slate-400">${spdKmh} km/h</div>
+                        </div>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function selectAircraft(icao24, flyToCenter = false) {
+            const prevIcao = state.selectedIcao;
+            state.selectedIcao = icao24;
+
+            if (prevIcao && state.aircraftMap.has(prevIcao)) {
+                updateAircraftVisuals(state.aircraftMap.get(prevIcao));
+            }
+
+            const ac = state.aircraftMap.get(icao24);
+            if (!ac) return;
+
+            updateAircraftVisuals(ac);
+            updateDetailPanel(ac);
+            renderSidebarList();
+            document.getElementById('detailPanel').classList.remove('hidden');
+
+            if (window.innerWidth < 1024) {
+                document.getElementById('leftSidebar').classList.add('-translate-x-full');
+            }
+
+            if (flyToCenter) {
+                state.map.flyTo([ac.lat, ac.lon], Math.max(state.map.getZoom(), 8), { duration: 0.7 });
+            }
+        }
+
+        function updateDetailPanel(ac) {
+            const altStyle = getAltitudeStyle(ac.altitude);
+            document.getElementById('detailCallsign').textContent = ac.callsign;
+            document.getElementById('detailAirlineTag').textContent = getAirlineName(ac.callsign, ac.originCountry);
+            document.getElementById('detailIcao').textContent = ac.icao24.toUpperCase();
+            document.getElementById('detailCountry').textContent = ac.originCountry;
+            document.getElementById('detailSourceMode').textContent = ac.sourceLabel || 'FEED';
+
+            const badgeIcon = document.getElementById('detailBadgeColor');
+            badgeIcon.style.color = altStyle.color;
+            badgeIcon.style.borderColor = altStyle.color;
+
+            const altM = Math.round(ac.altitude || 0);
+            const altFt = Math.round(altM * 3.28084);
+            document.getElementById('detailAltM').textContent = `${altM.toLocaleString()} m`;
+            document.getElementById('detailAltM').style.color = altStyle.color;
+            document.getElementById('detailAltFt').textContent = `${altFt.toLocaleString()} ft`;
+
+            const spdMs = ac.velocity || 0;
+            const spdKmh = Math.round(spdMs * 3.6);
+            const spdKts = Math.round(spdMs * 1.94384);
+            document.getElementById('detailSpdKmh').textContent = `${spdKmh.toLocaleString()} km/h`;
+            document.getElementById('detailSpdKts').textContent = `${spdKts.toLocaleString()} kts`;
+
+            const hdg = ac.heading || 0;
+            document.getElementById('detailHeading').textContent = `${hdg}°`;
+            document.getElementById('detailCompassDir').textContent = getCompassDirection(hdg);
+
+            const vRate = ac.verticalRate || 0;
+            const vRateFpm = Math.round(vRate * 196.85);
+            const sign = vRate > 0 ? '+' : '';
+            document.getElementById('detailVRate').textContent = `${sign}${vRate.toFixed(1)} m/s`;
+            document.getElementById('detailVRateFpm').textContent = `${sign}${vRateFpm.toLocaleString()} ft/min`;
+
+            const vStatusEl = document.getElementById('detailVerticalStatus');
+            if (vRate > 1.0) {
+                vStatusEl.className = 'font-mono-tech text-xs font-bold text-sky-400 flex items-center gap-1.5';
+                vStatusEl.textContent = '▲ 고도 상승 중 (CLIMBING)';
+            } else if (vRate < -1.0) {
+                vStatusEl.className = 'font-mono-tech text-xs font-bold text-rose-400 flex items-center gap-1.5';
+                vStatusEl.textContent = '▼ 고도 하강 중 (DESCENDING)';
+            } else {
+                vStatusEl.className = 'font-mono-tech text-xs font-bold text-emerald-400 flex items-center gap-1.5';
+                vStatusEl.textContent = '● 수평 순항 (LEVEL CRUISE)';
+            }
+
+            document.getElementById('detailLat').textContent = `${ac.lat.toFixed(4)}° N`;
+            document.getElementById('detailLon').textContent = `${ac.lon.toFixed(4)}° E`;
+        }
+
+        function closeDetailPanel() {
+            const prevIcao = state.selectedIcao;
+            state.selectedIcao = null;
+            state.followCamera = false;
+            document.getElementById('followCameraCheckbox').checked = false;
+            document.getElementById('detailPanel').classList.add('hidden');
+
+            if (prevIcao && state.aircraftMap.has(prevIcao)) {
+                updateAircraftVisuals(state.aircraftMap.get(prevIcao));
+            }
+            renderSidebarList();
+        }
+
+        function bindEvents() {
+            document.getElementById('toggleSidebarBtn').addEventListener('click', () => {
+                document.getElementById('leftSidebar').classList.toggle('-translate-x-full');
+            });
+
+            const searchInput = document.getElementById('searchInput');
+            const clearSearchBtn = document.getElementById('clearSearchBtn');
+            searchInput.addEventListener('input', (e) => {
+                state.searchQuery = e.target.value;
+                clearSearchBtn.classList.toggle('hidden', !state.searchQuery);
+                renderSidebarList();
+            });
+            clearSearchBtn.addEventListener('click', () => {
+                state.searchQuery = '';
+                searchInput.value = '';
+                clearSearchBtn.classList.add('hidden');
+                renderSidebarList();
+            });
+
+            document.querySelectorAll('.filter-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    document.querySelectorAll('.filter-btn').forEach(b => {
+                        b.className = 'filter-btn py-1.5 rounded-lg bg-slate-900 text-slate-400 border border-slate-800 hover:text-slate-200 transition';
+                    });
+                    btn.className = 'filter-btn active py-1.5 rounded-lg bg-sky-500/20 text-sky-300 border border-sky-500/40 transition';
+                    state.filterMode = btn.dataset.filter;
+                    renderSidebarList();
+                });
+            });
+
+            document.getElementById('followCameraCheckbox').addEventListener('change', (e) => {
+                state.followCamera = e.target.checked;
+                if (state.followCamera && !state.selectedIcao) {
+                    showToast('먼저 지도나 목록에서 추적할 항공기를 선택해 주세요.');
+                    e.target.checked = false;
+                    state.followCamera = false;
+                }
+            });
+
+            document.getElementById('resetMapBtn').addEventListener('click', () => {
+                state.followCamera = false;
+                document.getElementById('followCameraCheckbox').checked = false;
+                state.map.flyTo([KOREA_BOUNDS.centerLat, KOREA_BOUNDS.centerLon], KOREA_BOUNDS.defaultZoom, { duration: 0.8 });
+            });
+
+            document.getElementById('closeDetailBtn').addEventListener('click', closeDetailPanel);
+
+            document.getElementById('centerAircraftBtn').addEventListener('click', () => {
+                if (state.selectedIcao && state.aircraftMap.has(state.selectedIcao)) {
+                    const ac = state.aircraftMap.get(state.selectedIcao);
+                    state.followCamera = true;
+                    document.getElementById('followCameraCheckbox').checked = true;
+                    state.map.flyTo([ac.lat, ac.lon], Math.max(state.map.getZoom(), 9), { duration: 0.7 });
+                    showToast(`${ac.callsign} 항공기를 레이더 중앙에 고정합니다.`);
+                }
+            });
+
+            document.getElementById('clearTrailBtn').addEventListener('click', () => {
+                if (state.selectedIcao && state.aircraftMap.has(state.selectedIcao)) {
+                    const ac = state.aircraftMap.get(state.selectedIcao);
+                    ac.trailCoords = [[ac.lat, ac.lon]];
+                    updateAircraftVisuals(ac);
+                    showToast(`${ac.callsign} 항공기의 항적 기록을 초기화했습니다.`);
+                }
+            });
+
+            document.getElementById('forceSyncBtn').addEventListener('click', () => {
+                showToast('다음 API 슬롯을 즉시 조회합니다...');
+                fetchFromRotatingSlots();
+            });
+        }
+
+        window.selectAircraft = selectAircraft;
+
+        window.addEventListener('DOMContentLoaded', () => {
+            initMap();
+            bindEvents();
+
+            setInterval(() => {
+                document.getElementById('kstClock').textContent = new Date().toTimeString().split(' ')[0];
+            }, 1000);
+
+            fetchFromRotatingSlots();
+            state.pollTimer = setInterval(fetchFromRotatingSlots, 6000);
+        });
+    </script>
+</body>
+</html>
